@@ -5,8 +5,8 @@
 
 import { ErpNext, loadMaterial } from './lib/erpnext.js';
 import { complete, usageText, DEFAULT_MODEL } from './lib/claude.js';
-import { Knowledge, claudeRequest, draftHtml, hintHtml, addressOf, nameOf, isExternal, nameFromAddress, effectiveSender }
-  from './lib/material.js';
+import { Knowledge, claudeRequest, draftHtml, hintHtml, addressOf, nameOf, isExternal, nameFromAddress, effectiveSender,
+  MAX_IMAGES, MAX_DOCUMENTS, MAX_DOCUMENT_BYTES, MIN_IMAGE_BYTES, IMAGE_SIDE } from './lib/material.js';
 
 const storage = messenger.storage.local;
 const TITLE = 'Antwort entwerfen';
@@ -78,9 +78,68 @@ function bodyOf(part) {
   return html ? html.body : '';
 }
 
-// A reply to the mail with `html` above Thunderbird's quote of the original.
-async function openReply(mail, html) {
+// The mail's attachments for Claude: photos as JPEG scaled to the API's size, PDFs as documents;
+// everything else only by name. An attachment that cannot be read is listed by name as well.
+async function attachmentsOf(messageId) {
+  const list = await messenger.messages.listAttachments(messageId);
+  const names = list.map(a => a.name).filter(Boolean);
+  const blocks = [];
+  let images = 0, documents = 0;
+  for (const a of list) {
+    const type = (a.contentType || '').toLowerCase();
+    try {
+      if (type.startsWith('image/') && images < MAX_IMAGES && a.size >= MIN_IMAGE_BYTES) {
+        const file = await messenger.messages.getAttachmentFile(messageId, a.partName);
+        blocks.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await scaledJpeg(file) } });
+        images++;
+      } else if (type === 'application/pdf' && documents < MAX_DOCUMENTS && a.size <= MAX_DOCUMENT_BYTES) {
+        const file = await messenger.messages.getAttachmentFile(messageId, a.partName);
+        blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64Of(await file.arrayBuffer()) },
+          title: a.name || 'Anhang' });
+        documents++;
+      }
+    } catch (e) {
+      console.warn('Anhang nicht gelesen', a.name, e);
+    }
+  }
+  return { names, blocks };
+}
+
+async function scaledJpeg(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  return base64Of(await blob.arrayBuffer());
+}
+
+function base64Of(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+// The Thunderbird identity with the configured sender address, or null.
+async function ownIdentity(sender) {
+  if (!sender) return null;
+  const address = addressOf(sender);
+  const identities = await messenger.identities.list();
+  return identities.find(i => addressOf(i.email) === address) || null;
+}
+
+// A reply to the mail with `html` above Thunderbird's quote of the original, from the own identity
+// to the (effective) sender. Thunderbird itself addresses a reply to a mail from one of the own
+// identities (web form mails come from moin@) as if it were a sent mail: wrong From, the customer
+// only in Reply-To. Identity and addresses are set first, so that the signature is the right one.
+async function openReply(mail, html, sender) {
   const composeTab = await messenger.compose.beginReply(mail.id, 'replyToSender');
+  const addressing = { to: [mail.sender], replyTo: [] };
+  const own = await ownIdentity(sender);
+  if (own) addressing.identityId = own.id;
+  await messenger.compose.setComposeDetails(composeTab.id, addressing);
   const details = await messenger.compose.getComposeDetails(composeTab.id);
   const quoted = details.isPlainText ? '' : (details.body || '');
   await messenger.compose.setComposeDetails(composeTab.id, { isPlainText: false, body: html + quoted });
@@ -103,18 +162,23 @@ async function draft(mail) {
       'Diesen Hinweis vor dem Senden löschen.';
     console.log(hint);
   }
-  const request = claudeRequest(s.model, knowledge, mail, thread, material.corpus || [], s.sender, s.name);
+  const attachments = await attachmentsOf(mail.id);
+  if (attachments.names.length) console.log('Anhänge', attachments.names.join(', '), '- gesendet:', attachments.blocks.length);
+  const request = claudeRequest(s.model, knowledge, mail, thread, material.corpus || [], s.sender, s.name, attachments);
   const result = await complete(s.claudeKey, request);
-  await openReply(mail, (hint ? hintHtml(hint) : '') + draftHtml(result.text));
-  console.log('Antwortentwurf', usageText(result.usage, result.model));
+  if (result.stopReason === 'max_tokens') {
+    hint += (hint ? ' ' : '') + 'Der Entwurf wurde am Token-Limit abgeschnitten.';
+  }
+  await openReply(mail, (hint ? hintHtml(hint) : '') + draftHtml(result.text), s.sender);
+  console.log('Antwortentwurf', usageText(result.usage, result.model), result.stopReason);
 }
 
-async function showError(mail, e) {
+async function showError(mail, e, sender) {
   const text = 'Antwortentwurf fehlgeschlagen: ' + String((e && e.message) || e) +
     ' – Details in der Konsole des Add-ons. Diesen Kasten löschen oder das Fenster schließen.';
   if (mail) {
     try {
-      await openReply(mail, hintHtml(text));
+      await openReply(mail, hintHtml(text), sender);
       return;
     } catch (e2) {
       console.error('Antwortfenster für die Fehlermeldung nicht geöffnet', e2);
@@ -146,7 +210,7 @@ messenger.messageDisplayAction.onClicked.addListener(async (tab) => {
     await draft(mail);
   } catch (e) {
     console.error(e);
-    await showError(mail, e);
+    await showError(mail, e, (await storage.get('sender')).sender);
   } finally {
     runningSince = 0;
     await setTitle(tab, TITLE);

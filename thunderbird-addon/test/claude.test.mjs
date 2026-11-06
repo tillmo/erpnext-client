@@ -1,7 +1,7 @@
 // node --test thunderbird-addon/test/claude.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { complete, networkError } from '../lib/claude.js';
+import { complete, networkError, usageText } from '../lib/claude.js';
 import { ErpNext } from '../lib/erpnext.js';
 
 const realFetch = globalThis.fetch;
@@ -13,7 +13,15 @@ test('claude: network failure and API error become one sentence', async (t) => {
   globalThis.fetch = async () => ({ ok: false, status: 529, json: async () => ({ error: { message: 'Overloaded' } }) });
   await assert.rejects(complete('k', {}), /^Error: Claude 529: Overloaded$/);
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: ' Hallo ' }], usage: {}, model: 'm' }) });
-  assert.equal((await complete('k', {})).text, 'Hallo');
+  const r = await complete('k', {});
+  assert.equal(r.text, 'Hallo');
+  assert.equal(r.stopReason, undefined);
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ stop_reason: 'max_tokens',
+    content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'Hallo Herr' }], model: 'm',
+    usage: { input_tokens: 10, output_tokens: 400, output_tokens_details: { thinking_tokens: 300 } } }) });
+  const cut = await complete('k', {});
+  assert.equal(cut.stopReason, 'max_tokens');
+  assert.equal(usageText(cut.usage, 'm'), 'm: 10 Eingabe-, 400 Ausgabe-Tokens (davon 300 Nachdenken)');
 });
 
 test('claude: timeout', async (t) => {

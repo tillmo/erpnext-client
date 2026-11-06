@@ -26,7 +26,7 @@ export async function complete(apiKey, request, timeoutMs = TIMEOUT_MS) {
   if (!r.ok) throw new Error(`Claude ${r.status}: ${(data.error && data.error.message) || 'unbekannter Fehler'}`);
   if (data.stop_reason === 'refusal') throw new Error('Claude hat die Anfrage abgelehnt');
   const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
-  return { text, usage: data.usage || {}, model: data.model };
+  return { text, usage: data.usage || {}, model: data.model, stopReason: data.stop_reason };
 }
 
 // A fetch() rejection as a sentence: timeout or the browser's network error.
@@ -38,6 +38,8 @@ export function networkError(e, timeoutMs) {
 export function usageText(usage, model) {
   const cached = usage.cache_read_input_tokens || 0;
   const written = usage.cache_creation_input_tokens || 0;
+  const thinking = (usage.output_tokens_details || {}).thinking_tokens || 0;
   return `${model}: ${(usage.input_tokens || 0) + cached + written} Eingabe-, ${usage.output_tokens || 0} Ausgabe-Tokens` +
+    (thinking ? ` (davon ${thinking} Nachdenken)` : '') +
     (cached ? `, ${cached} aus dem Cache` : '') + (written ? `, ${written} in den Cache` : '');
 }

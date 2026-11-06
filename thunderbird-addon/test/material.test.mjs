@@ -76,6 +76,7 @@ test('prompt and request', () => {
     subject: 'Re: Hallo', communication_date: '2026-02-01 10:00:00', content: '<p>Frühere Mail</p>' };
   const req = m.claudeRequest('m', new m.Knowledge(KNOWLEDGE), mail, [earlier], [{ date: '2026-01-01', question: 'Balkonkraftwerk Preis', answer: 'A', author_name: 'Mia Muster' }], 'mia.muster@bremer-solidarstrom.de', 'Mia');
   assert.equal(req.model, 'm');
+  assert.equal(req.max_tokens, m.MAX_TOKENS);
   assert.equal(req.system[0].text, m.SYSTEM);
   assert.deepEqual(req.system[1].cache_control, { type: 'ephemeral', ttl: '1h' });
   const prompt = req.messages[0].content;
@@ -83,6 +84,21 @@ test('prompt and request', () => {
   assert.ok(prompt.includes('Antwort von Mia:\nA'));
   assert.ok(prompt.includes('# Bisheriger Verlauf mit anna@example.org') && prompt.includes('Team (Mia Muster) am 2026-02-01'));
   assert.ok(prompt.includes('Von: Anna Meier <anna@example.org>') && prompt.endsWith('Schreibe die Antwort als Mia.'));
+});
+
+test('attachments go in front of the prompt', () => {
+  const mail = { name: 'displayed', sender: 'anna@example.org', sender_full_name: '', subject: 'Dach',
+    communication_date: '2026-03-01 10:00:00', content: 'Fotos anbei.' };
+  const k = new m.Knowledge(KNOWLEDGE);
+  assert.equal(typeof m.claudeRequest('m', k, mail, [], [], 'x@bremer-solidarstrom.de', 'Mia').messages[0].content, 'string');
+  const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } };
+  const req = m.claudeRequest('m', k, mail, [], [], 'x@bremer-solidarstrom.de', 'Mia',
+    { names: ['dach.jpg', 'logo.png', 'plan.pdf'], blocks: [img] });
+  const content = req.messages[0].content;
+  assert.equal(content.length, 2);
+  assert.deepEqual(content[0], img);
+  assert.ok(content[1].text.includes('Anhänge: dach.jpg, logo.png, plan.pdf (1 davon liegt dieser Anfrage bei)'));
+  assert.equal(m.attachmentText({ names: [], blocks: [] }), '');
 });
 
 test('draft html', () => {

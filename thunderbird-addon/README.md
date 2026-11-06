@@ -45,6 +45,15 @@ beim Add-on „Untersuchen“, Reiter „Konsole“. Der Knopf ist nur für Mail
 interne Mails und Automaten lehnt er ab. Mails des Webformulars kommen von der eigenen
 Adresse mit der Kundenadresse im Reply-To; die zählt dann als Absender, so wie in ERPNext.
 
+Die Antwort geht von der eingestellten Absenderadresse an den Absender der Mail (bei
+Webformular-Mails an die Reply-To-Adresse), auch wenn Thunderbird die Mail wegen moin@ für eine
+eigene gesendete Mail hält. Dafür braucht das Add-on Lesezugriff auf die Konten (Identitäten).
+
+Anhänge der Mail gehen mit: bis zu sechs Fotos (auf 1568 Pixel verkleinert, kleine Bilder wie
+Logos bleiben weg) und bis zu zwei PDFs bis 10 MB. Alle Anhänge stehen mit Namen im Prompt, damit
+der Entwurf nicht erbittet, was schon da ist. Ein Foto kostet grob 1.500 Eingabe-Tokens, eine
+PDF-Seite ähnlich viel.
+
 Ein temporär geladenes Add-on verschwindet beim Beenden von Thunderbird; nach Änderungen am
 Code genügt dort „Neu laden“. Die Einstellungen bleiben erhalten.
 
@@ -52,8 +61,11 @@ Code genügt dort „Neu laden“. Die Einstellungen bleiben erhalten.
 
 Stilregeln, Fakten und Rückfragen der Wissensdatei als gecachter System-Prompt, dazu die zwei bis
 drei passenden Musterantworten, die vier ähnlichsten früheren Anfrage-Antwort-Paare, die letzten
-zwölf Mails mit dem Absender (ohne Zitate und Signaturen) und die Mail selbst. Rund 20.000 bis
-30.000 Eingabe-Tokens, ein paar Cent pro Entwurf; der Verbrauch steht in der Konsole des Add-ons.
+zwölf Mails mit dem Absender (ohne Zitate und Signaturen), die Mail selbst und ihre Fotos und PDFs.
+Rund 20.000 bis 30.000 Eingabe-Tokens, ein paar Cent pro Entwurf; der Verbrauch steht in der
+Konsole des Add-ons. Claude denkt vor der Antwort nach (bei Fotos einige tausend Ausgabe-Tokens,
+etwa 2 bis 5 Cent); das Limit liegt bei 8.000 Ausgabe-Tokens, ein abgeschnittener Entwurf wird im
+roten Kasten gemeldet.
 Anthropic trainiert laut API-Bedingungen nicht mit diesen Daten.
 
 ## Entwicklung

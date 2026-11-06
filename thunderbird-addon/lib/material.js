@@ -34,7 +34,9 @@ steht, formulierst du als Rückfrage oder markierst es mit [bitte prüfen].
 - Kurz und konkret, Aufzählungen bei mehreren Punkten, keine Floskelketten.
 - Jeder Absatz ist eine Zeile; Absätze werden durch eine Leerzeile getrennt. Keine Zeilenumbrüche innerhalb eines Absatzes.
 - Wenn aus der Mail nicht klar hervorgeht, was die Person will, deute nichts hinein und unterstelle nichts: frage \
-freundlich nach, worum es geht. Keine Absage auf Verdacht.`;
+freundlich nach, worum es geht. Keine Absage auf Verdacht.
+- Was die Mail schon mitschickt (Fotos, Unterlagen, Angaben), nicht noch einmal erbitten. Beigefügte Bilder und \
+Dokumente sind die Anhänge der Mail: sieh sie dir an und beziehe dich auf das, was darauf zu sehen ist.`;
 
 // ---- addresses -------------------------------------------------------------------------------
 export function addressOf(text) {
@@ -190,7 +192,24 @@ export function conversationText(mails) {
     .join('\n\n');
 }
 
-export function userPrompt(mail, thread, answers, examples, authorName) {
+// Attachments of the mail for Claude: {names: [...all names], blocks: [image/document content blocks]}.
+export const MAX_IMAGES = 6;
+export const MAX_DOCUMENTS = 2;
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+export const MIN_IMAGE_BYTES = 30 * 1024;      // smaller images are logos and icons of signatures
+export const IMAGE_SIDE = 1568;                // what the API scales images down to anyway
+// Opus 5.5 thinks before it answers and the thinking counts against max_tokens; with photos it
+// runs to a few thousand tokens. Only used tokens are paid, so leave ample room.
+export const MAX_TOKENS = 8000;
+
+export function attachmentText(attachments) {
+  const names = (attachments && attachments.names) || [];
+  if (!names.length) return '';
+  const sent = (attachments.blocks || []).length;
+  return `Anhänge: ${names.join(', ')}` + (sent ? ` (${sent === 1 ? '1 davon liegt' : sent + ' davon liegen'} dieser Anfrage bei)` : '');
+}
+
+export function userPrompt(mail, thread, answers, examples, authorName, attachments = null) {
   const parts = [];
   if (answers.length) {
     parts.push('# Passende Musterantworten aus der Wissensdatei\n\n' +
@@ -204,22 +223,26 @@ export function userPrompt(mail, thread, answers, examples, authorName) {
   const earlier = thread.filter(m => m.name !== mail.name);
   if (earlier.length) parts.push(`# Bisheriger Verlauf mit ${addressOf(mail.sender)}\n\n${conversationText(earlier)}`);
   parts.push(`# Zu beantwortende Mail\n\nVon: ${mail.sender_full_name || nameOf(mail.sender)} <${addressOf(mail.sender)}>\n` +
-    `Datum: ${(mail.communication_date || '').slice(0, 16)}\nBetreff: ${mail.subject || ''}\n\n${ownText(mail)}`);
+    `Datum: ${(mail.communication_date || '').slice(0, 16)}\nBetreff: ${mail.subject || ''}\n` +
+    (attachmentText(attachments) ? attachmentText(attachments) + '\n' : '') + `\n${ownText(mail)}`);
   parts.push(`Schreibe die Antwort als ${authorName}.`);
   return parts.join('\n\n');
 }
 
-export function claudeRequest(model, knowledge, mail, thread, corpus, author, authorName) {
+export function claudeRequest(model, knowledge, mail, thread, corpus, author, authorName, attachments = null) {
   const request = (mail.subject || '') + '\n' + ownText(mail);
+  const text = userPrompt(mail, thread, knowledge.matchingAnswers(request), similarExamples(corpus, request, author),
+    authorName, attachments);
+  const blocks = (attachments && attachments.blocks) || [];
   return {
     model,
-    max_tokens: 2000,
+    max_tokens: MAX_TOKENS,
     system: [
       { type: 'text', text: SYSTEM },
       { type: 'text', text: '# Wissensdatei\n\n' + knowledge.stable, cache_control: { type: 'ephemeral', ttl: '1h' } },
     ],
-    messages: [{ role: 'user', content: userPrompt(mail, thread, knowledge.matchingAnswers(request),
-      similarExamples(corpus, request, author), authorName) }],
+    // Images and documents go in front of the text, as the API recommends; text only stays a string.
+    messages: [{ role: 'user', content: blocks.length ? [...blocks, { type: 'text', text }] : text }],
   };
 }
 
