@@ -36,7 +36,9 @@ steht, formulierst du als Rückfrage oder markierst es mit [bitte prüfen].
 - Wenn aus der Mail nicht klar hervorgeht, was die Person will, deute nichts hinein und unterstelle nichts: frage \
 freundlich nach, worum es geht. Keine Absage auf Verdacht.
 - Was die Mail schon mitschickt (Fotos, Unterlagen, Angaben), nicht noch einmal erbitten. Beigefügte Bilder und \
-Dokumente sind die Anhänge der Mail: sieh sie dir an und beziehe dich auf das, was darauf zu sehen ist.`;
+Dokumente sind die Anhänge der Mail: sieh sie dir an und beziehe dich auf das, was darauf zu sehen ist.
+- In den Beispielen stehen Platzhalter wie [Name], [Telefon], [Straße Nr.] oder [E-Mail] für die Angaben früherer \
+Kund*innen. Übernimm nie einen Platzhalter: Name und Angaben kommen aus der aktuellen Mail und dem Verlauf.`;
 
 // ---- addresses -------------------------------------------------------------------------------
 export function addressOf(text) {

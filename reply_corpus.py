@@ -9,8 +9,9 @@ the team's own words: the most similar earlier pairs go into the prompt as examp
 What goes into the corpus: replies from the team's own domains (``settings.OWN_DOMAINS``) to an
 external sender, without quoted earlier mails and without the signature, with the stripped text
 of the mail they answer. Left out: internal mails, forwards, replies to automatic senders, empty
-replies. The corpus holds personal data and therefore lives outside the repository, by default in
-``~/.config/erpnext-client/reply-corpus.json``.
+replies. Before a pair is stored, ``reply_pseudonym.py`` replaces the customer's details (names,
+addresses, phone and account numbers) by placeholders and the addressee is dropped, so the corpus
+holds the team's wording, not the customers' data. It lives in the private mytools repository.
 
 Usage:
     python3 reply_corpus.py --server URL --key KEY --secret SECRET [--out FILE] [--since 2024-01-01]
@@ -26,6 +27,7 @@ import sys
 from typing import Any
 
 import lead_rules
+import reply_pseudonym
 import settings
 import utils
 from api import Api
@@ -96,8 +98,11 @@ def is_team(address: str | None) -> bool:
     return lead_rules.domain_of(address) in settings.OWN_DOMAINS
 
 
-def pair(reply: dict[str, Any], parent: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str]:
-    """The corpus entry for a team reply and the mail it answers, or None and the reason."""
+def pair(reply: dict[str, Any], parent: dict[str, Any] | None,
+         pseudonymizer: reply_pseudonym.Pseudonymizer | None = None) -> tuple[dict[str, Any] | None, str]:
+    """The corpus entry for a team reply and the mail it answers, or None and the reason. With a
+    pseudonymizer the entry carries placeholders instead of the customer's details and no addressee
+    (``domain`` stays for mark_suppliers and is dropped by strip_addressees)."""
     if parent is None:
         return None, 'kein Vorgänger'
     if FORWARD.match(reply.get('subject') or ''):
@@ -113,7 +118,7 @@ def pair(reply: dict[str, Any], parent: dict[str, Any] | None) -> tuple[dict[str
     if len(answer) < MIN_ANSWER:
         return None, 'leere Antwort'
     domain = lead_rules.domain_of(parent.get('sender'))
-    return {
+    entry = {
         'reply': reply['name'],
         'parent': parent['name'],
         'date': (reply.get('communication_date') or '')[:19],
@@ -125,7 +130,11 @@ def pair(reply: dict[str, Any], parent: dict[str, Any] | None) -> tuple[dict[str
         'domain': domain,
         'question': question,
         'answer': answer,
-    }, 'ok'
+    }
+    if pseudonymizer:
+        entry = reply_pseudonym.pseudonymize_entry(entry, pseudonymizer, parent.get('sender_full_name'), parent.get('sender'))
+        entry['domain'] = domain
+    return entry, 'ok'
 
 
 def fetch_team_mails(since: str) -> list[dict[str, Any]]:
@@ -160,10 +169,12 @@ def build(since: str = DEFAULT_SINCE) -> tuple[list[dict[str, Any]], collections
     replies = fetch_team_mails(since)
     wanted = sorted({r['in_reply_to'] for r in replies if r.get('in_reply_to')})
     parents = fetch_parents(wanted)
+    pseudonymizer = reply_pseudonym.Pseudonymizer(reply_pseudonym.team_names(
+        {'author': r.get('sender'), 'author_name': r.get('sender_full_name')} for r in replies))
     entries = []
     outcomes: collections.Counter[str] = collections.Counter()
     for reply in replies:
-        entry, reason = pair(reply, parents.get(reply.get('in_reply_to') or ''))
+        entry, reason = pair(reply, parents.get(reply.get('in_reply_to') or ''), pseudonymizer)
         outcomes[reason] += 1
         if entry:
             entries.append(entry)
@@ -207,7 +218,14 @@ def mark_suppliers(entries: list[dict[str, Any]]) -> None:
     """Name the supplier for replies whose addressee's domain is registered at a supplier."""
     rules = lead_rules.Rules.load()
     for e in entries:
-        e['supplier'] = rules.supplier_domains.get(e['domain'])
+        e['supplier'] = rules.supplier_domains.get(e.get('domain') or '')
+
+
+def strip_addressees(entries: list[dict[str, Any]]) -> None:
+    """Drop what still identifies the addressee once the supplier is known."""
+    for e in entries:
+        e.pop('domain', None)
+        e.pop('to', None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -221,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     Api.api = FrappeClient(args.server, api_key=args.key, api_secret=args.secret)
     entries, outcomes = build(args.since)
     mark_suppliers(entries)
+    strip_addressees(entries)
     save(entries, args.out)
     print(summary(entries, outcomes))
     print('gespeichert in', args.out)

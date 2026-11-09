@@ -68,6 +68,20 @@ class TestPair:
         assert entry["to"] == "anna@example.org" and entry["domain"] == "example.org"
         assert entry["lead"] == "CRM-LEAD-2026-00001" and entry["date"] == "2026-03-01 10:00:00"
 
+    def test_pseudonymized(self) -> None:
+        customer = mail("p1", "anna.meier@example.org", subject="Anfrage", full_name="Anna Meier",
+                        content="<p>Hallo Mia,<br>was kostet ein Balkonkraftwerk? Tel. 0171 1234567<br>LG Anna</p>")
+        reply = mail("r1", TEAM, in_reply_to="p1", full_name="Mia Muster", subject="Re: Anfrage Anna Meier",
+                     content="<p>Hallo Anna,<br>danke für die Anfrage. Ja, das geht.<br>LG Mia</p>")
+        entry, reason = rc.pair(reply, customer, rc.reply_pseudonym.Pseudonymizer({"Mia", "Muster"}, []))
+        assert reason == "ok" and entry is not None
+        assert entry["question"] == "Hallo Mia,\nwas kostet ein Balkonkraftwerk? Tel. [Telefon]\nLG [Name]"
+        assert entry["answer"] == "Hallo [Name],\ndanke für die Anfrage. Ja, das geht.\nLG Mia"
+        assert entry["subject"] == "Re: Anfrage [Name]"
+        assert "to" not in entry and entry["domain"] == "example.org"
+        rc.strip_addressees([entry])
+        assert "domain" not in entry
+
     def test_rejections(self) -> None:
         assert rc.pair(mail("r1", TEAM), None) == (None, "kein Vorgänger")
         assert rc.pair(mail("r1", TEAM, subject="Fwd: Anfrage"), CUSTOMER) == (None, "Weiterleitung")

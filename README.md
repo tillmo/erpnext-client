@@ -176,10 +176,18 @@ to customers and suppliers as Communications, each linked by In-Reply-To to the 
 `reply_corpus.py --server URL --key KEY --secret SECRET` pairs them: a team reply (sender in
 `settings.OWN_DOMAINS`) with the external mail it answers, both without quoted mails and without
 the signature; internal mails, forwards, replies to automatic senders and empty replies are left
-out. The pairs, with author, date, lead, addressee and supplier, go to
-`mytools/reply-corpus.json` (personal data: the private mytools repository, never this one). They are the
-material for drafting replies in the team's words: the most similar earlier pairs serve as
-examples in the prompt. First run on 2026-11-05: 4245 pairs from 7506 team mails since 2024.
+out. Before a pair is stored, `reply_pseudonym.py` replaces the customer's details by placeholders:
+e-mail addresses outside the own domains ([E-Mail]), phone numbers ([Telefon]), IBANs, numbers of
+seven digits or more ([Nummer]), street and house number ([Straße Nr.]), postal codes ([PLZ], the
+town stays) and names ([Name]: the sender's name, everyone addressed as Herr/Frau, greeting lines,
+the name lines under the closing, web form fields such as "Name:"); the addressee is dropped. Team
+members keep their names, and texts listed in `mytools/pseudonym-keep.txt` (the own address) are
+never touched. The pairs, with author, date, lead, Communication names and supplier, go to
+`mytools/reply-corpus.json` (the private mytools repository, never this one: the result is
+pseudonymous, not anonymous). They are the material for drafting replies in the team's words: the
+most similar earlier pairs serve as examples in the prompt. `python3 reply_pseudonym.py FILE`
+pseudonymises an existing corpus file in place. First run on 2026-11-05: 4245 pairs from 7506 team
+mails since 2024; pseudonymised since 2026-11-09.
 
 ## knowledge file for replies: drafted by Claude from the corpus
 `reply_knowledge.py` sends a stratified sample of the corpus (default 250 pairs since 2025, no

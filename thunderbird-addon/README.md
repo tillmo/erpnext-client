@@ -66,7 +66,10 @@ Rund 20.000 bis 30.000 Eingabe-Tokens, ein paar Cent pro Entwurf; der Verbrauch 
 Konsole des Add-ons. Claude denkt vor der Antwort nach (bei Fotos einige tausend Ausgabe-Tokens,
 etwa 2 bis 5 Cent); das Limit liegt bei 8.000 Ausgabe-Tokens, ein abgeschnittener Entwurf wird im
 roten Kasten gemeldet.
-Anthropic trainiert laut API-Bedingungen nicht mit diesen Daten.
+Anthropic trainiert laut API-Bedingungen nicht mit diesen Daten. Die Beispielpaare aus dem Korpus sind
+pseudonymisiert: Namen, Adressen, Telefonnummern und Kontonummern früherer Kund*innen stehen dort
+nur als Platzhalter ([Name], [Telefon] …). Die aktuelle Mail und der Verlauf mit der Absenderin gehen
+im Klartext an Claude, denn darauf soll die Antwort eingehen.
 
 ## Entwicklung
 

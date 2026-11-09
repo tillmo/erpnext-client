@@ -67,7 +67,9 @@ steht, formulierst du als Rückfrage oder markierst es mit [bitte prüfen].
 - Kurz und konkret, Aufzählungen bei mehreren Punkten, keine Floskelketten.
 - Jeder Absatz ist eine Zeile; Absätze werden durch eine Leerzeile getrennt. Keine Zeilenumbrüche innerhalb eines Absatzes.
 - Wenn aus der Mail nicht klar hervorgeht, was die Person will, deute nichts hinein und unterstelle nichts: frage \
-freundlich nach, worum es geht. Keine Absage auf Verdacht."""
+freundlich nach, worum es geht. Keine Absage auf Verdacht.
+- In den Beispielen stehen Platzhalter wie [Name], [Telefon], [Straße Nr.] oder [E-Mail] für die Angaben früherer \
+Kund*innen. Übernimm nie einen Platzhalter: Name und Angaben kommen aus der aktuellen Mail und dem Verlauf."""
 
 
 # ---- knowledge file ---------------------------------------------------------------------------
