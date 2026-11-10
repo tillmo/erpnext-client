@@ -147,11 +147,13 @@ def get_gl(company_name: str,start_date: str,end_date: str,accounts: list[str],
     except Exception as e:
         raise e
 
-def get_gl_total(company_name: str,start_date: str,end_date: str,accounts: list[str],
-                 voucher_no: str | None = None) -> float:
-    gl = get_gl(company_name,start_date,end_date,accounts,voucher_no)
+def gl_total(gl: list[dict[str, Any]]) -> float:
     total = [gle for gle in gl if gle['account'] in ["'Total'","'Summe'"]]
     return total[0]['balance']
+
+def get_gl_total(company_name: str,start_date: str,end_date: str,accounts: list[str],
+                 voucher_no: str | None = None) -> float:
+    return gl_total(get_gl(company_name,start_date,end_date,accounts,voucher_no))
 
 def create_tax_journal_entries(company_name: str,quarter: str) -> None:
     if not company_name in TAX_ACCOUNTS:
@@ -314,7 +316,20 @@ def pretax(company_name: str,start_date: str,end_date: str) -> float:
     accounts = TAX_ACCOUNTS[company_name]['pre_tax_accounts']
     if not accounts:
         return 0.0
-    return get_gl_total(company_name,start_date,end_date,accounts)
+    gl = get_gl(company_name,start_date,end_date,accounts)
+    # The transfer onto 1780 at the quarter end (vat_catchup.py, create_tax_journal_entries) empties
+    # the input tax accounts; counted, it would leave only what was booked after the transfer.
+    transfers = vat_transfers(company_name,start_date,end_date)
+    return gl_total(gl) - sum(gle['debit']-gle['credit'] for gle in gl if gle.get('voucher_no') in transfers)
+
+def vat_transfers(company_name: str,start_date: str,end_date: str) -> set[str]:
+    """Journal entries posting to the advance payment account: the quarterly transfers and the
+    tax office's payments. Only the transfers also touch the input tax accounts."""
+    tax_pay_account = TAX_ACCOUNTS[company_name]['tax_pay_account']
+    if not tax_pay_account:
+        return set()
+    return {gle['voucher_no'] for gle in get_gl(company_name,start_date,end_date,[tax_pay_account])
+            if gle.get('voucher_type') == 'Journal Entry'}
 
 def pretax_details(company_name: str,start_date: str,end_date: str) -> list[tuple[str, str, float]]:
     accounts = TAX_ACCOUNTS[company_name]['pre_tax_accounts']

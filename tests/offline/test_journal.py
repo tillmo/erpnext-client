@@ -347,6 +347,18 @@ class TestVatFunctions:
         assert journal.income("Colab-neu", "2025-10-01", "2025-12-31") == {19: 529.42}
         assert journal.pretax("Colab-neu", "2025-10-01", "2025-12-31") == 30.34
 
+    def test_pretax_ignores_transfer_to_advance_account(self, somiko: Company, fake_api: FakeFrappeClient) -> None:
+        pre = TAX_ACCOUNTS[somiko.name]["pre_tax_accounts"][0]
+        advance = TAX_ACCOUNTS[somiko.name]["tax_pay_account"]
+        rows = [{"account": pre, "voucher_type": "Purchase Invoice", "voucher_no": "EK 1", "debit": 920.21, "credit": 0},
+                {"account": pre, "voucher_type": "Journal Entry", "voucher_no": "JV-KORR", "debit": 5.0, "credit": 0},
+                {"account": pre, "voucher_type": "Journal Entry", "voucher_no": "JV-UMB", "debit": 0, "credit": 900.0},
+                {"account": advance, "voucher_type": "Journal Entry", "voucher_no": "JV-UMB", "debit": 900.0, "credit": 0},
+                {"account": advance, "voucher_type": "Journal Entry", "voucher_no": "JV-ERST", "debit": 0, "credit": 700.0}]
+        fake_api.set_report("General ledger", gl_handler({pre: 25.21, advance: 200.0}, rows))
+        # booked after the transfer JV-UMB: 25.21 left on the account, the declaration needs all of it
+        assert journal.pretax(somiko.name, "2026-07-01", "2026-09-30") == pytest.approx(925.21)
+
     def test_pretax_details_only_purchase_invoices(self, somiko: Company, fake_api: FakeFrappeClient) -> None:
         acc = TAX_ACCOUNTS[somiko.name]["pre_tax_accounts"][0]
         rows = [{"account": acc, "voucher_type": "Purchase Invoice", "voucher_no": "EK 1", "debit": 19.0, "credit": 0},

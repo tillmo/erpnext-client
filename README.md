@@ -233,6 +233,9 @@ the periods before 2024 cannot be reconstructed quarter by quarter (a catch-up t
 first quarter of 2023 mixed periods, the advance payments on 1718 shifted VAT across the year
 boundary) and the fiscal years up to 2023 are closed by Period Closing Vouchers.
 
+The menu item "USt-Voranmeldung" (Steuer) sums the input VAT of the quarter without these
+transfers, so it shows the full amount for the declaration even after the quarter was transferred.
+
     python3 vat_catchup.py --server URL --key KEY --secret SECRET
     python3 vat_catchup.py --server URL --key KEY --secret SECRET --apply [--submit]
 
