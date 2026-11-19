@@ -164,11 +164,13 @@ before. Backtest on the 2026 entries: 40% recurring (no errors) plus 33% at 100 
 manual tax corrections that never come from the bank).
 
 ## server and client scripts in ERPNext
-Three rules run in ERPNext itself and are kept as reference copies in `server_scripts/` (see the
+Four rules run in ERPNext itself and are kept as reference copies in `server_scripts/` (see the
 README there): the income account of every sales invoice item follows the business and the VAT of
-the invoice, purchase invoices with stock items but without stock update are refused, and the
+the invoice, purchase invoices with stock items but without stock update are refused, the
 sales invoice form ticks Balkonmodul when SBKW is ticked, which sets project, stock update, VAT
-and payment terms.
+and payment terms, and newsletter sign-ups to reserved example and test domains are refused.
+The website's sign-up form calls the guest endpoint, so it stays open; scanners probe it with
+such addresses, whose confirmation mails would bounce and leave Error Logs behind.
 
 ## reply corpus: the team's own answers as examples for Claude
 The central inbox gets a copy of every mail the team sends, so ERPNext holds the team's replies

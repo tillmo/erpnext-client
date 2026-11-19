@@ -10,6 +10,7 @@ use outer names - hence the plain loops.
 |---|---|---|---|
 | `sales_invoice_income_accounts.py` | Ertragskonten nach Rechnungskontext | Sales Invoice / Before Save | income account per item from the business (EBay, Selbstbausets, Balkonmodule, Selbstbauanlagen) and the VAT of the invoice |
 | `purchase_invoice_stock_items_need_stock_update.py` | Keine Lagerartikel ohne Lagerbuchung | Purchase Invoice / Before Save | refuses stock items without "Update Stock" (they would be parked on 1702) |
+| `newsletter_subscribe_reserved_domains.py` | Keine Newsletter-Anmeldung mit Test-Domains | Email Queue / Before Insert | refuses newsletter sign-ups to reserved domains (example.com, .test, …) that scanners use to probe the open endpoint |
 | `sales_invoice_form.js` | Sales Invoice-Form | Sales Invoice / Form (Client Script) | SBKW ticks Balkonmodul; Balkonmodul sets project PROJ-0051, stock update, VAT 0 % and payment terms BKW; material without PreRechnung needs a stock update |
 
 The lead scripts ("Lead nicht kontaktieren halten") are installed by `lead_dnc_setup.py`.
