@@ -168,9 +168,10 @@ Four rules run in ERPNext itself and are kept as reference copies in `server_scr
 README there): the income account of every sales invoice item follows the business and the VAT of
 the invoice, purchase invoices with stock items but without stock update are refused, the
 sales invoice form ticks Balkonmodul when SBKW is ticked, which sets project, stock update, VAT
-and payment terms, and newsletter sign-ups to reserved example and test domains are refused.
-The website's sign-up form calls the guest endpoint, so it stays open; scanners probe it with
-such addresses, whose confirmation mails would bounce and leave Error Logs behind.
+and payment terms, and newsletter sign-ups are filtered. The website's sign-up form calls the
+guest endpoint, so it stays open; bots fill the form with strangers' addresses (always from
+English browsers) and scanners probe it with reserved example and test domains. Until the form
+has a CAPTCHA, only sign-ups from German browsers to real domains get a confirmation mail.
 
 ## reply corpus: the team's own answers as examples for Claude
 The central inbox gets a copy of every mail the team sends, so ERPNext holds the team's replies
