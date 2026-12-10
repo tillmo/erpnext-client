@@ -7,6 +7,7 @@
 * Install [Python](https://www.python.org/downloads/windows/)
 * Install the [Xpdf command line tools](https://www.xpdfreader.com/download.html) by unpacking [this zip archive](https://dl.xpdfreader.com/xpdf-tools-win-4.04.zip) into some folder in the PATH, e.g. C:\Users\<your name>\AppData\Local\Microsoft\WindowsApps 
 * Install [Git](https://git-scm.com/download/win)
+* Install [Firefox](https://www.mozilla.org/firefox/): the client shows the PDF of a pre-invoice in it (found under `C:\Program Files\Mozilla Firefox`; without Firefox the PDF opens with the program Windows has registered for PDFs). On Linux the viewer is evince.
 * Open a [terminal](https://en.wikipedia.org/wiki/Windows_Terminal) or [console](https://en.wikipedia.org/wiki/Windows_Console), and in some folder of your choice, enter the following commands:
   * git clone https://github.com/tillmo/erpnext-client.git
   * cd erpnext-client

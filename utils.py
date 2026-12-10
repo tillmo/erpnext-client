@@ -248,8 +248,28 @@ def extract_prnr(text: str) -> str | None:
         return prnr.group(1)
     return None
 
+WINDOWS_FIREFOX = (r'C:\Program Files\Mozilla Firefox\firefox.exe',
+                   r'C:\Program Files (x86)\Mozilla Firefox\firefox.exe')
+
+
+def pdf_viewer() -> list[str] | None:
+    """The command that shows a PDF: evince, on Windows Firefox. None if Windows has no Firefox
+    at the usual places; the file then opens with whatever Windows has registered for PDFs."""
+    if not sys.platform.startswith('win'):
+        return ['evince']
+    for program in WINDOWS_FIREFOX:
+        if os.path.exists(program):
+            return [program]
+    return None
+
+
 def evince(filename: str) -> None:
-    subprocess.Popen(["evince", filename],
+    """Show the PDF without waiting for the viewer to close."""
+    viewer = pdf_viewer()
+    if viewer is None:
+        os.startfile(filename)  # type: ignore[attr-defined]  # Windows only
+        return
+    subprocess.Popen(viewer + [filename],
                      stdout=subprocess.PIPE,
                      stderr=subprocess.PIPE,
                      stdin=subprocess.PIPE)

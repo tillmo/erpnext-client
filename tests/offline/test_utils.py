@@ -242,8 +242,30 @@ class TestFiles:
             def __init__(self, args: list[str], **kwargs: Any) -> None:
                 calls.append(args)
         monkeypatch.setattr(utils.subprocess, "Popen", P)
+        monkeypatch.setattr(utils.sys, "platform", "linux")
         utils.evince("/tmp/x.pdf")
         assert calls == [["evince", "/tmp/x.pdf"]]
+
+    def test_windows_shows_pdfs_in_firefox(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[Any] = []
+
+        class P:
+            def __init__(self, args: list[str], **kwargs: Any) -> None:
+                calls.append(args)
+        monkeypatch.setattr(utils.subprocess, "Popen", P)
+        monkeypatch.setattr(utils.sys, "platform", "win32")
+        monkeypatch.setattr(utils.os.path, "exists", lambda path: path == utils.WINDOWS_FIREFOX[1])
+        utils.evince(r"C:\Temp\x.pdf")
+        assert calls == [[utils.WINDOWS_FIREFOX[1], r"C:\Temp\x.pdf"]]
+
+    def test_windows_without_firefox_uses_the_registered_viewer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        opened: list[str] = []
+        monkeypatch.setattr(utils.sys, "platform", "win32")
+        monkeypatch.setattr(utils.os.path, "exists", lambda path: False)
+        monkeypatch.setattr(utils.os, "startfile", opened.append, raising=False)
+        monkeypatch.setattr(utils.subprocess, "Popen", lambda *a, **k: pytest.fail("no viewer to start"))
+        utils.evince(r"C:\Temp\x.pdf")
+        assert opened == [r"C:\Temp\x.pdf"]
 
 
 class TestMisc:
