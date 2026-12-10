@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "ERPNext Antwortentwurf",
   "description": "Entwirft mit Claude eine Antwort auf die angezeigte Mail: Verlauf aus ERPNext, Wissensdatei und frühere Antworten des Teams.",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "author": "Bremer SolidarStrom",
   "browser_specific_settings": {
     "gecko": {
@@ -34,6 +34,12 @@
   },
   "message_display_action": {
     "default_title": "Antwort entwerfen",
-    "default_icon": "icon.svg"
+    "default_icon": "icon.svg",
+    "default_popup": "popup.html"
+  },
+  "compose_action": {
+    "default_title": "Entwurf anpassen",
+    "default_icon": "icon.svg",
+    "default_popup": "compose.html"
   }
 }

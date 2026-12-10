@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Entwurf anpassen</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<section>
+<h2>Diese Antwort anpassen</h2>
+<textarea id="instruction" rows="3" autofocus
+  placeholder="z. B. „Termin am Dienstag um 14 Uhr vorschlagen“, „kürzer“, „den Preis für 4 Module nennen: 1.150 €“"></textarea>
+<button id="revise">Neu entwerfen</button>
+<small>Claude überarbeitet den Entwurf, wie er jetzt im Fenster steht (10 bis 30 Sekunden). Eigene Änderungen
+bleiben, soweit die Vorgabe sie nicht betrifft.</small>
+</section>
+<section>
+<h2>Hinweis für alle künftigen Entwürfe</h2>
+<textarea id="feedback" rows="3"
+  placeholder="z. B. „Bei Balkonkraftwerken nicht nach dem Zählerschrank fragen“ – allgemein formulieren, ohne Kundennamen"></textarea>
+<button id="save">Hinweis speichern</button>
+<small>Gilt sofort für die Entwürfe des ganzen Teams, bis er in die Wissensdatei eingearbeitet ist. Der jetzige
+Entwurf wird als Beispiel mitgespeichert. <a href="#" id="hints">Alle Hinweise in ERPNext ansehen</a></small>
+</section>
+<div id="status"></div>
+<script type="module" src="compose.js"></script>
+</body>
+</html>

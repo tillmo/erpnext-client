@@ -43,3 +43,25 @@ test('erpnext: a failed fetch names the usual causes', async (t) => {
   globalThis.fetch = async () => ({ ok: false, status: 403, text: async () => 'Forbidden' });
   await assert.rejects(erp.fileText('/private/files/x.md'), /^Error: ERPNext 403 beim Laden von \/private\/files\/x.md$/);
 });
+
+test('erpnext: hints of the team are public notes with the prefix', async (t) => {
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: new URL(url), options });
+    return { ok: true, json: async () => ({ data: options.method === 'POST' ? { name: 'abc123' } : [{ name: 'n1', title: 'Antwortentwurf-Hinweis 2026-12-09 14:03 Mia' }] }) };
+  };
+  const erp = new ErpNext('https://erp.example.org/', 'k', 's');
+  const notes = await erp.feedbackNotes();
+  assert.equal(notes.length, 1);
+  assert.equal(calls[0].url.pathname, '/api/resource/Note');
+  assert.deepEqual(JSON.parse(calls[0].url.searchParams.get('filters')), [['title', 'like', 'Antwortentwurf-Hinweis%'], ['public', '=', 1]]);
+  const saved = await erp.addFeedback({ title: 'Antwortentwurf-Hinweis 2026-12-09 14:03 Mia', public: 1, content: '<p>x</p>' });
+  assert.equal(saved.name, 'abc123');
+  assert.equal(calls[1].options.method, 'POST');
+  assert.equal(calls[1].options.headers['Content-Type'], 'application/json');
+  assert.equal(calls[1].options.headers.Authorization, 'token k:s');
+  assert.equal(JSON.parse(calls[1].options.body).public, 1);
+  globalThis.fetch = async () => ({ ok: false, status: 403, text: async () => 'No permission for Note' });
+  await assert.rejects(erp.addFeedback({}), /ERPNext 403 bei \/api\/resource\/Note: No permission/);
+});

@@ -28,8 +28,14 @@ Beispielen zu sehen ist. Regeln:
 - Antworte nur mit dem Mailtext: Anrede, Text, Grußformel und Vorname. Kein Betreff, keine Erklärungen, keine Signatur \
 mit Adresse (die fügt Thunderbird an).
 - Du oder Sie wie im bisherigen Verlauf; bei Erstkontakt wie in der Wissensdatei beschrieben.
-- Erfinde keine Fakten, Preise, Termine oder Zusagen. Was nicht in der Wissensdatei, dem Verlauf oder den Beispielen \
-steht, formulierst du als Rückfrage oder markierst es mit [bitte prüfen].
+- Erfinde keine Fakten, Preise, Termine oder Zusagen. Was nicht in der Wissensdatei, dem Verlauf, den Beispielen oder \
+den Vorgaben für diese Antwort steht, formulierst du als Rückfrage an die Person oder markierst es für das Team in \
+eckigen Klammern, z. B. [bitte prüfen: Liefertermin]. Eckige Klammern nur dafür: das Team sieht sie hervorgehoben und \
+klärt sie vor dem Senden.
+- Vorgaben für diese Antwort stammen von der Person, in deren Namen du schreibst. Setze sie um; was dort steht (ein \
+Termin, ein Preis, eine Zusage), gilt als geprüft und bekommt keine eckigen Klammern. Sie gehen Musterantworten und \
+Beispielen vor.
+- Hinweise des Teams gelten für alle Entwürfe und gehen der Wissensdatei und den Beispielen vor.
 - Beantworte alles, was in der Mail gefragt wird, und frage nach, was das Team üblicherweise braucht.
 - Kurz und konkret, Aufzählungen bei mehreren Punkten, keine Floskelketten.
 - Jeder Absatz ist eine Zeile; Absätze werden durch eine Leerzeile getrennt. Keine Zeilenumbrüche innerhalb eines Absatzes.
@@ -211,7 +217,7 @@ export function attachmentText(attachments) {
   return `Anhänge: ${names.join(', ')}` + (sent ? ` (${sent === 1 ? '1 davon liegt' : sent + ' davon liegen'} dieser Anfrage bei)` : '');
 }
 
-export function userPrompt(mail, thread, answers, examples, authorName, attachments = null) {
+export function userPrompt(mail, thread, answers, examples, authorName, attachments = null, instruction = '') {
   const parts = [];
   if (answers.length) {
     parts.push('# Passende Musterantworten aus der Wissensdatei\n\n' +
@@ -227,25 +233,74 @@ export function userPrompt(mail, thread, answers, examples, authorName, attachme
   parts.push(`# Zu beantwortende Mail\n\nVon: ${mail.sender_full_name || nameOf(mail.sender)} <${addressOf(mail.sender)}>\n` +
     `Datum: ${(mail.communication_date || '').slice(0, 16)}\nBetreff: ${mail.subject || ''}\n` +
     (attachmentText(attachments) ? attachmentText(attachments) + '\n' : '') + `\n${ownText(mail)}`);
+  if ((instruction || '').trim()) parts.push(`# Vorgaben von ${authorName} für diese Antwort\n\n${instruction.trim()}`);
   parts.push(`Schreibe die Antwort als ${authorName}.`);
   return parts.join('\n\n');
 }
 
-export function claudeRequest(model, knowledge, mail, thread, corpus, author, authorName, attachments = null) {
+// ---- hints of the team -------------------------------------------------------------------------
+// A colleague's remark on the drafts in general is an ERPNext Note (public, title with this prefix).
+// It goes into every prompt until someone has worked it into the knowledge file and closed the Note
+// (reply_feedback.py). The Note also keeps the draft that prompted the remark, below a marker line;
+// that context is for whoever edits the knowledge file and never goes into a prompt.
+export const FEEDBACK_PREFIX = 'Antwortentwurf-Hinweis';
+export const FEEDBACK_MARK = '--- Kontext (nicht Teil des Hinweises) ---';
+export const MAX_FEEDBACK_NOTES = 40;
+export const MAX_FEEDBACK_CHARS = 6000;
+
+export function feedbackNote(text, authorName, context = '', now = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`;
+  const body = text.trim() + (context.trim() ? `\n\n${FEEDBACK_MARK}\n${context.trim()}` : '');
+  return { title: `${FEEDBACK_PREFIX} ${stamp} ${authorName}`, public: 1, content: draftHtml(body, false) };
+}
+
+// {date, author, text} of a Note row {title, content, creation}; the context is cut off.
+export function feedbackOf(note) {
+  const m = new RegExp('^' + FEEDBACK_PREFIX + '\\s+(\\d{4}-\\d{2}-\\d{2})(?:\\s+\\d{2}:\\d{2})?\\s*(.*)$').exec(note.title || '');
+  const text = htmlToText(note.content || '').split(FEEDBACK_MARK)[0].trim();
+  return { date: m ? m[1] : (note.creation || '').slice(0, 10), author: m ? m[2].trim() : '', text };
+}
+
+// The system block with the team's hints, newest last (the newer one wins), or '' if there are none.
+export function feedbackText(notes) {
+  const hints = (notes || []).map(feedbackOf).filter(h => h.text)
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(-MAX_FEEDBACK_NOTES);
+  while (hints.length > 1 && hints.reduce((n, h) => n + h.text.length, 0) > MAX_FEEDBACK_CHARS) hints.shift();
+  if (!hints.length) return '';
+  return '# Aktuelle Hinweise des Teams zu den Entwürfen\n\nSie gelten für jeden Entwurf und gehen der Wissensdatei und ' +
+    'den Beispielen vor; widersprechen sich zwei, gilt der jüngere.\n\n' +
+    hints.map(h => `- ${h.date}${h.author ? ', ' + h.author : ''}: ${h.text.replace(/\n+/g, ' ')}`).join('\n');
+}
+
+// extra: {instruction} for this reply; {feedback} the team's Notes; {revision: {draft, instruction}}
+// to rework a draft that is already in the reply window.
+export function claudeRequest(model, knowledge, mail, thread, corpus, author, authorName, attachments = null, extra = {}) {
   const request = (mail.subject || '') + '\n' + ownText(mail);
   const text = userPrompt(mail, thread, knowledge.matchingAnswers(request), similarExamples(corpus, request, author),
-    authorName, attachments);
+    authorName, attachments, extra.instruction || '');
   const blocks = (attachments && attachments.blocks) || [];
-  return {
-    model,
-    max_tokens: MAX_TOKENS,
-    system: [
-      { type: 'text', text: SYSTEM },
-      { type: 'text', text: '# Wissensdatei\n\n' + knowledge.stable, cache_control: { type: 'ephemeral', ttl: '1h' } },
-    ],
-    // Images and documents go in front of the text, as the API recommends; text only stays a string.
-    messages: [{ role: 'user', content: blocks.length ? [...blocks, { type: 'text', text }] : text }],
-  };
+  const system = [
+    { type: 'text', text: SYSTEM },
+    { type: 'text', text: '# Wissensdatei\n\n' + knowledge.stable, cache_control: { type: 'ephemeral', ttl: '1h' } },
+  ];
+  const hints = feedbackText(extra.feedback);
+  if (hints) system.push({ type: 'text', text: hints });       // after the cached block, so the cache stays valid
+  // Images and documents go in front of the text, as the API recommends; text only stays a string.
+  const messages = [{ role: 'user', content: blocks.length ? [...blocks, { type: 'text', text }] : text }];
+  if (extra.revision) {
+    if ((extra.revision.draft || '').trim()) messages.push({ role: 'assistant', content: extra.revision.draft.trim() });
+    messages.push({ role: 'user', content: revisionPrompt(extra.revision, authorName) });
+  }
+  return { model, max_tokens: MAX_TOKENS, system, messages };
+}
+
+export function revisionPrompt(revision, authorName) {
+  const has = (revision.draft || '').trim();
+  return (has ? `${authorName} hat den Entwurf gelesen (und vielleicht schon bearbeitet; oben steht der jetzige Stand) ` +
+      'und möchte ihn geändert haben' : `${authorName} gibt für die Antwort vor`) +
+    `:\n\n${(revision.instruction || '').trim()}\n\n` +
+    'Gib die vollständige Antwort neu aus, nur den Mailtext. Ändere, was die Vorgabe verlangt, und lass das Übrige stehen.';
 }
 
 // ---- draft as HTML -----------------------------------------------------------------------------
@@ -254,10 +309,39 @@ export function escapeHtml(s) {
 }
 
 // A visible hint at the top of the draft, to be deleted before sending.
+export const HINT_CLASS = 'antwortentwurf-hinweis';
 export function hintHtml(text) {
-  return '<p style="color:#b00000;border:1px solid #b00000;padding:.4em">' + escapeHtml(text) + '</p>';
+  return `<p class="${HINT_CLASS}" style="color:#b00000;border:1px solid #b00000;padding:.4em">` + escapeHtml(text) + '</p>';
 }
 
-export function draftHtml(text) {
-  return text.trim().split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block).replace(/\n/g, '<br>') + '</p>').join('');
+// What Claude leaves for the team to settle stands in square brackets; in the reply window it must
+// not be overlooked: bold, larger, red on yellow.
+const BRACKETS = /\[[^\[\]\n]{1,300}\]/g;
+export const MARK_STYLE = 'font-size:130%;font-weight:bold;color:#b00000;background-color:#fff2a8';
+
+export function bracketCount(text) {
+  return ((text || '').match(BRACKETS) || []).length;
+}
+
+export function draftHtml(text, highlight = true) {
+  const mark = s => (highlight ? s.replace(BRACKETS, m => `<span style="${MARK_STYLE}">${m}</span>`) : s);
+  return text.trim().split(/\n\s*\n/).map(block => '<p>' + mark(escapeHtml(block)).replace(/\n/g, '<br>') + '</p>').join('');
+}
+
+export function bracketHint(text) {
+  const n = bracketCount(text);
+  if (!n) return '';
+  return (n === 1 ? 'Eine Stelle' : `${n} Stellen`) + ' in [eckigen Klammern] ' + (n === 1 ? 'ist' : 'sind') +
+    ' vor dem Senden zu klären (gelb markiert).';
+}
+
+// The draft in the reply window is one block, so that "Entwurf anpassen" finds and replaces it.
+export const DRAFT_ID = 'antwortentwurf';
+export function draftBlock(html) {
+  return `<div id="${DRAFT_ID}">${html}</div>`;
+}
+
+// The text of a draft block as Claude wrote it: paragraphs separated by an empty line.
+export function draftText(html) {
+  return htmlToText((html || '').replace(/<\/p>/gi, '</p><br>'));
 }

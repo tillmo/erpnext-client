@@ -1,16 +1,23 @@
 // "Antwort entwerfen" in the message header: draft a reply to the displayed message with Claude
 // and open it as a reply (In-Reply-To set by Thunderbird), the draft above the quoted original.
-// Problems are shown the same way: as a red box in a reply window, since notifications are easy
-// to miss; details go to the add-on's console (about:debugging, "Untersuchen").
+// The button opens a small popup for optional instructions for this reply. In the reply window
+// "Entwurf anpassen" reworks the draft after an instruction, or stores a remark on the drafts in
+// general as a hint of the team (an ERPNext Note that goes into every prompt from then on).
+// Problems are shown as a red box in the reply window, since notifications are easy to miss;
+// details go to the add-on's console (about:debugging, "Untersuchen").
 
 import { ErpNext, loadMaterial } from './lib/erpnext.js';
 import { complete, usageText, DEFAULT_MODEL } from './lib/claude.js';
-import { Knowledge, claudeRequest, draftHtml, hintHtml, addressOf, nameOf, isExternal, nameFromAddress, effectiveSender,
+import { draftIn, putDraft } from './lib/composedoc.js';
+import { Knowledge, claudeRequest, draftHtml, draftBlock, hintHtml, bracketHint, feedbackNote, addressOf, nameOf,
+  isExternal, nameFromAddress, effectiveSender,
   MAX_IMAGES, MAX_DOCUMENTS, MAX_DOCUMENT_BYTES, MIN_IMAGE_BYTES, IMAGE_SIDE } from './lib/material.js';
 
 const storage = messenger.storage.local;
 const TITLE = 'Antwort entwerfen';
 const BUSY_TITLE = 'Entwurf läuft …';
+const REVISE_TITLE = 'Entwurf anpassen';
+const FEEDBACK_CONTEXT_CHARS = 3000;
 
 async function notify(message, title = TITLE) {
   try {
@@ -38,10 +45,8 @@ async function settings() {
   return s;
 }
 
-// The displayed message as a Communication-like object: sender, subject, date, text.
-async function displayedMail(tab) {
-  const header = await messenger.messageDisplay.getDisplayedMessage(tab.id);
-  if (!header) throw new Error('Keine Nachricht angezeigt');
+// A message as a Communication-like object: sender, subject, date, text.
+async function mailOf(header) {
   const full = await messenger.messages.getFull(header.id);
   const replyTo = ((full.headers || {})['reply-to'] || [])[0] || '';
   const sender = effectiveSender(header.author, replyTo);
@@ -54,6 +59,12 @@ async function displayedMail(tab) {
     communication_date: localDateTime(new Date(header.date)),      // ERPNext stores server-local time
     content: bodyOf(full),
   };
+}
+
+async function displayedMail(tabId) {
+  const header = await messenger.messageDisplay.getDisplayedMessage(tabId);
+  if (!header) throw new Error('Keine Nachricht angezeigt');
+  return mailOf(header);
 }
 
 function localDateTime(d) {
@@ -142,10 +153,22 @@ async function openReply(mail, html, sender) {
   await messenger.compose.setComposeDetails(composeTab.id, addressing);
   const details = await messenger.compose.getComposeDetails(composeTab.id);
   const quoted = details.isPlainText ? '' : (details.body || '');
-  await messenger.compose.setComposeDetails(composeTab.id, { isPlainText: false, body: html + quoted });
+  await messenger.compose.setComposeDetails(composeTab.id, { isPlainText: false, body: draftBlock(html) + quoted });
 }
 
-async function draft(mail) {
+// The team's hints must not stop a draft: without them the draft is merely less informed.
+async function teamHints(erp) {
+  try {
+    return await erp.feedbackNotes();
+  } catch (e) {
+    console.warn('Hinweise des Teams nicht geladen', e);
+    return [];
+  }
+}
+
+// Asks Claude for the reply to the mail; extra = {instruction} or {revision: {draft, instruction}}.
+// Returns the HTML for the reply window: hints in a red box, then the draft.
+async function draftFor(mail, extra = {}) {
   const s = await settings();
   const address = addressOf(mail.sender);
   if (!isExternal(address)) throw new Error(`Absender ${address} ist das Team oder ein Automat`);
@@ -154,23 +177,23 @@ async function draft(mail) {
   const knowledge = new Knowledge(material.knowledgeText);
   const thread = (await erp.conversation(address, undefined, mail.communication_date)).filter(m => !sameMail(m, mail));
   const later = await erp.laterMails(address, mail.communication_date);
-  let hint = '';
+  const hints = [];
   if (later.length) {
     const last = later[later.length - 1];
-    hint = `Hinweis: Es gibt ${later.length === 1 ? 'eine neuere Mail' : later.length + ' neuere Mails'} dieses Absenders, ` +
-      `zuletzt vom ${(last.communication_date || '').slice(0, 16)} („${last.subject || ''}“). Der Entwurf kennt sie nicht. ` +
-      'Diesen Hinweis vor dem Senden löschen.';
-    console.log(hint);
+    hints.push(`Es gibt ${later.length === 1 ? 'eine neuere Mail' : later.length + ' neuere Mails'} dieses Absenders, ` +
+      `zuletzt vom ${(last.communication_date || '').slice(0, 16)} („${last.subject || ''}“). Der Entwurf kennt sie nicht.`);
   }
   const attachments = await attachmentsOf(mail.id);
   if (attachments.names.length) console.log('Anhänge', attachments.names.join(', '), '- gesendet:', attachments.blocks.length);
-  const request = claudeRequest(s.model, knowledge, mail, thread, material.corpus || [], s.sender, s.name, attachments);
+  const feedback = await teamHints(erp);
+  const request = claudeRequest(s.model, knowledge, mail, thread, material.corpus || [], s.sender, s.name, attachments,
+    { ...extra, feedback });
   const result = await complete(s.claudeKey, request);
-  if (result.stopReason === 'max_tokens') {
-    hint += (hint ? ' ' : '') + 'Der Entwurf wurde am Token-Limit abgeschnitten.';
-  }
-  await openReply(mail, (hint ? hintHtml(hint) : '') + draftHtml(result.text), s.sender);
-  console.log('Antwortentwurf', usageText(result.usage, result.model), result.stopReason);
+  if (result.stopReason === 'max_tokens') hints.push('Der Entwurf wurde am Token-Limit abgeschnitten.');
+  if (bracketHint(result.text)) hints.push(bracketHint(result.text));
+  console.log('Antwortentwurf', usageText(result.usage, result.model), result.stopReason, '- Hinweise des Teams:', feedback.length);
+  const hint = hints.length ? hintHtml('Hinweis: ' + hints.join(' ') + ' Diesen Kasten vor dem Senden löschen.') : '';
+  return hint + draftHtml(result.text);
 }
 
 async function showError(mail, e, sender) {
@@ -187,9 +210,9 @@ async function showError(mail, e, sender) {
   await notify(text, 'Antwortentwurf fehlgeschlagen');
 }
 
-async function setTitle(tab, title) {
+async function setTitle(action, tabId, title) {
   try {
-    await messenger.messageDisplayAction.setTitle({ tabId: tab.id, title });
+    await action.setTitle({ tabId, title });
   } catch (e) {
     console.warn('Knopftitel nicht gesetzt', e);
   }
@@ -197,22 +220,103 @@ async function setTitle(tab, title) {
 
 let runningSince = 0;
 
-messenger.messageDisplayAction.onClicked.addListener(async (tab) => {
-  if (runningSince) {
-    await notify(`Ein Entwurf läuft noch, seit ${Math.round((Date.now() - runningSince) / 1000)} s.`);
-    return;
-  }
+function busy() {
+  return runningSince ? `Ein Entwurf läuft noch, seit ${Math.round((Date.now() - runningSince) / 1000)} s.` : '';
+}
+
+// "Antwort entwerfen" in the message header, with the optional instruction from the popup.
+async function draftDisplayed(tabId, instruction) {
+  if (busy()) return notify(busy());
   runningSince = Date.now();
   let mail = null;
   try {
-    await setTitle(tab, BUSY_TITLE);
-    mail = await displayedMail(tab);
-    await draft(mail);
+    await setTitle(messenger.messageDisplayAction, tabId, BUSY_TITLE);
+    mail = await displayedMail(tabId);
+    await openReply(mail, await draftFor(mail, { instruction }), (await storage.get('sender')).sender);
   } catch (e) {
     console.error(e);
     await showError(mail, e, (await storage.get('sender')).sender);
   } finally {
     runningSince = 0;
-    await setTitle(tab, TITLE);
+    await setTitle(messenger.messageDisplayAction, tabId, TITLE);
   }
+}
+
+// ---- the draft inside a reply window -----------------------------------------------------------
+async function composeDocument(tabId) {
+  const details = await messenger.compose.getComposeDetails(tabId);
+  if (details.isPlainText) throw new Error('Das Antwortfenster ist im Nur-Text-Modus; „Entwurf anpassen“ braucht HTML');
+  return { details, doc: new DOMParser().parseFromString(details.body || '', 'text/html') };
+}
+
+async function setDraft(tabId, doc, found, html, keepOld = false) {
+  await messenger.compose.setComposeDetails(tabId, { body: putDraft(doc, found, html, keepOld) });
+}
+
+// "Entwurf anpassen" in the reply window: the draft as it stands, reworked after the instruction.
+async function revise(tabId, instruction) {
+  if (busy()) throw new Error(busy());
+  runningSince = Date.now();
+  try {
+    await setTitle(messenger.composeAction, tabId, BUSY_TITLE);
+    const { details, doc } = await composeDocument(tabId);
+    if (!details.relatedMessageId) throw new Error('Dieses Fenster ist keine Antwort auf eine Mail');
+    const mail = await mailOf(await messenger.messages.get(details.relatedMessageId));
+    const found = draftIn(doc);
+    const html = await draftFor(mail, { revision: { draft: found.text, instruction } });
+    // The window may have been edited while Claude wrote: replace in its present content.
+    const now = await composeDocument(tabId);
+    await setDraft(tabId, now.doc, draftIn(now.doc), html);
+  } catch (e) {
+    console.error(e);
+    try {
+      const { doc } = await composeDocument(tabId);
+      await setDraft(tabId, doc, draftIn(doc), hintHtml('Anpassen fehlgeschlagen: ' + String((e && e.message) || e) +
+        ' – Diesen Kasten löschen.'), true);
+    } catch (e2) {
+      console.error('Fehlermeldung nicht ins Antwortfenster geschrieben', e2);
+    }
+    throw e;
+  } finally {
+    runningSince = 0;
+    await setTitle(messenger.composeAction, tabId, REVISE_TITLE);
+  }
+}
+
+// A remark on the drafts in general, stored as a Note with the draft it was made on as context.
+async function saveFeedback(tabId, text) {
+  const s = await settings();
+  let context = '';
+  try {
+    const { details, doc } = await composeDocument(tabId);
+    context = `Betreff: ${details.subject || ''}\nEntwurf im Antwortfenster:\n${draftIn(doc).text}`.slice(0, FEEDBACK_CONTEXT_CHARS);
+  } catch (e) {
+    console.warn('Kontext für den Hinweis nicht gelesen', e);
+  }
+  const note = await new ErpNext(s.server, s.apiKey, s.apiSecret).addFeedback(feedbackNote(text, s.name, context));
+  console.log('Hinweis des Teams gespeichert', note && note.name);
+}
+
+async function openHints() {
+  const s = await settings();
+  await messenger.windows.openDefaultBrowser(s.server.replace(/\/+$/, '') + '/app/note');
+}
+
+// The popups ask for the work; the answer is {ok} or {error}, so that they can show it.
+messenger.runtime.onMessage.addListener((message) => {
+  const text = ((message && message.text) || '').trim();
+  let work;
+  if (message && message.action === 'draft') {
+    draftDisplayed(message.tabId, text);                 // the popup closes at once; errors show in the reply window
+    return Promise.resolve({ ok: true });
+  } else if (message && message.action === 'revise') {
+    work = revise(message.tabId, text);
+  } else if (message && message.action === 'feedback') {
+    work = saveFeedback(message.tabId, text);
+  } else if (message && message.action === 'hints') {
+    work = openHints();
+  } else {
+    return undefined;
+  }
+  return work.then(() => ({ ok: true }), e => ({ error: String((e && e.message) || e) }));
 });

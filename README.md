@@ -226,6 +226,17 @@ quote and signature by Thunderbird). It needs only Thunderbird, an ERPNext API k
 key, see `thunderbird-addon/README.md` (German, for the team). `thunderbird-addon/build.sh`
 packs the `.xpi`; `node --test thunderbird-addon/test/material.test.mjs thunderbird-addon/test/claude.test.mjs` tests the logic.
 
+The button asks for optional instructions for this one reply ("propose Tuesday 2 pm"); what they
+state counts as checked. Whatever Claude leaves for the team to settle stands in square brackets
+and is shown bold, larger and red on yellow, with a count in the red box above the draft. In the
+reply window "Entwurf anpassen" reworks the draft as it stands after a further instruction, or
+stores a remark on the drafts in general as a hint of the team: a public Note in ERPNext titled
+"Antwortentwurf-Hinweis <date> <name>", with the draft it was made on as context below a marker
+line. All open hints go into every prompt (not the context) and take precedence over the
+knowledge file. `reply_feedback.py --server URL --key KEY --secret SECRET [--context]` lists
+them; once they are worked into the knowledge file and that is uploaded, `--close NAME …` renames
+the Notes to "Erledigt: …" and the add-on stops sending them.
+
 ## VAT transfers (SKR03)
 Per SKR03 the input VAT accounts (1571, 1576, 1577) and the output VAT accounts (1771, 1776,
 1787) are transferred to 1780 "Umsatzsteuer-Vorauszahlung" at the end of every declaration

@@ -103,7 +103,77 @@ test('attachments go in front of the prompt', () => {
 
 test('draft html', () => {
   assert.equal(m.draftHtml('Hallo Anna,\n\nja & nein.\n- a\n\nLG\nMia'), '<p>Hallo Anna,</p><p>ja &amp; nein.<br>- a</p><p>LG<br>Mia</p>');
-  assert.equal(m.hintHtml('a < b'), '<p style="color:#b00000;border:1px solid #b00000;padding:.4em">a &lt; b</p>');
+  assert.equal(m.hintHtml('a < b'), '<p class="antwortentwurf-hinweis" style="color:#b00000;border:1px solid #b00000;padding:.4em">a &lt; b</p>');
+  assert.equal(m.draftBlock('<p>x</p>'), '<div id="antwortentwurf"><p>x</p></div>');
+  assert.equal(m.draftText('<p>Hallo Anna,</p><p>ja &amp; nein.<br>- a</p><p>LG<br>Mia</p>'), 'Hallo Anna,\n\nja & nein.\n- a\n\nLG\nMia');
+});
+
+test('square brackets stand out', () => {
+  const text = 'Hallo Anna,\n\nder Termin ist [bitte prüfen: Dienstag 14 Uhr], Preis [bitte prüfen].';
+  const mark = s => `<span style="${m.MARK_STYLE}">${s}</span>`;
+  assert.equal(m.draftHtml(text), `<p>Hallo Anna,</p><p>der Termin ist ${mark('[bitte prüfen: Dienstag 14 Uhr]')}, Preis ${mark('[bitte prüfen]')}.</p>`);
+  assert.ok(m.MARK_STYLE.includes('font-weight:bold') && m.MARK_STYLE.includes('font-size:130%'));
+  assert.equal(m.bracketCount(text), 2);
+  assert.equal(m.bracketHint(text), '2 Stellen in [eckigen Klammern] sind vor dem Senden zu klären (gelb markiert).');
+  assert.equal(m.bracketHint('a [x] b'), 'Eine Stelle in [eckigen Klammern] ist vor dem Senden zu klären (gelb markiert).');
+  assert.equal(m.bracketHint('nichts offen'), '');
+  assert.equal(m.draftHtml('a [x]', false), '<p>a [x]</p>');
+  assert.equal(m.draftHtml('a [] b [zwei\nZeilen]'), '<p>a [] b [zwei<br>Zeilen]</p>');
+});
+
+const MAIL = { name: 'displayed', sender: 'Anna Meier <anna@example.org>', sender_full_name: 'Anna Meier',
+  subject: 'Balkonkraftwerk', communication_date: '2026-03-01 10:00:00', content: 'Wann könnt ihr kommen?' };
+
+test('instruction for this reply', () => {
+  const k = new m.Knowledge(KNOWLEDGE);
+  const req = m.claudeRequest('m', k, MAIL, [], [], 'mia.muster@bremer-solidarstrom.de', 'Mia', null,
+    { instruction: ' Termin am Dienstag um 14 Uhr vorschlagen ' });
+  const prompt = req.messages[0].content;
+  assert.ok(prompt.endsWith('# Vorgaben von Mia für diese Antwort\n\nTermin am Dienstag um 14 Uhr vorschlagen\n\nSchreibe die Antwort als Mia.'));
+  assert.equal(req.messages.length, 1);
+  assert.equal(req.system.length, 2);
+  const plain = m.claudeRequest('m', k, MAIL, [], [], 'mia.muster@bremer-solidarstrom.de', 'Mia').messages[0].content;
+  assert.ok(!plain.includes('Vorgaben von'));
+  assert.ok(m.SYSTEM.includes('Vorgaben für diese Antwort') && m.SYSTEM.includes('[bitte prüfen: Liefertermin]'));
+});
+
+test('revision of a draft', () => {
+  const k = new m.Knowledge(KNOWLEDGE);
+  const req = m.claudeRequest('m', k, MAIL, [], [], 'mia.muster@bremer-solidarstrom.de', 'Mia', null,
+    { revision: { draft: 'Hallo Anna,\n\nwir melden uns.\n\nLG\nMia\n', instruction: 'Dienstag 14 Uhr vorschlagen' } });
+  assert.deepEqual(req.messages.map(x => x.role), ['user', 'assistant', 'user']);
+  assert.equal(req.messages[1].content, 'Hallo Anna,\n\nwir melden uns.\n\nLG\nMia');
+  assert.ok(req.messages[2].content.startsWith('Mia hat den Entwurf gelesen') && req.messages[2].content.includes('\n\nDienstag 14 Uhr vorschlagen\n\n'));
+  const empty = m.claudeRequest('m', k, MAIL, [], [], 'mia.muster@bremer-solidarstrom.de', 'Mia', null,
+    { revision: { draft: '  ', instruction: 'kurz zusagen' } });
+  assert.deepEqual(empty.messages.map(x => x.role), ['user', 'user']);
+  assert.ok(empty.messages[1].content.startsWith('Mia gibt für die Antwort vor:\n\nkurz zusagen'));
+});
+
+test('hints of the team', () => {
+  const note = m.feedbackNote('Nicht nach dem Zählerschrank fragen.\nImmer duzen.', 'Mia', 'Betreff: Re: Anfrage\nEntwurf …',
+    new Date(2026, 11, 9, 14, 3));
+  assert.equal(note.title, 'Antwortentwurf-Hinweis 2026-12-09 14:03 Mia');
+  assert.equal(note.public, 1);
+  assert.equal(note.content, '<p>Nicht nach dem Zählerschrank fragen.<br>Immer duzen.</p>' +
+    '<p>--- Kontext (nicht Teil des Hinweises) ---<br>Betreff: Re: Anfrage<br>Entwurf …</p>');
+  assert.deepEqual(m.feedbackOf(note), { date: '2026-12-09', author: 'Mia', text: 'Nicht nach dem Zählerschrank fragen.\nImmer duzen.' });
+  assert.equal(m.feedbackNote('x [y]', 'Mia').content, '<p>x [y]</p>');
+  // as ERPNext returns them: newest first; a title edited by hand falls back to the creation date
+  const notes = [{ title: 'Antwortentwurf-Hinweis Preise', content: '<div class="ql-editor"><p>Preise immer brutto.</p></div>', creation: '2026-12-10 09:00:00' },
+    note, { title: 'Antwortentwurf-Hinweis 2026-12-01 08:00 Ole', content: '<p></p>' }];
+  assert.equal(m.feedbackText(notes), '# Aktuelle Hinweise des Teams zu den Entwürfen\n\nSie gelten für jeden Entwurf und gehen der ' +
+    'Wissensdatei und den Beispielen vor; widersprechen sich zwei, gilt der jüngere.\n\n' +
+    '- 2026-12-09, Mia: Nicht nach dem Zählerschrank fragen. Immer duzen.\n- 2026-12-10: Preise immer brutto.');
+  assert.equal(m.feedbackText([]), '');
+  const long = Array.from({ length: 5 }, (_, i) => ({ title: `Antwortentwurf-Hinweis 2026-12-0${i + 1} 08:00 Mia`, content: `<p>${String(i).repeat(2500)}</p>` }));
+  const kept = m.feedbackText(long).split('\n- ').slice(1);
+  assert.deepEqual(kept.map(l => l.slice(0, 10)), ['2026-12-04', '2026-12-05']);       // the oldest go first
+  const k = new m.Knowledge(KNOWLEDGE);
+  const req = m.claudeRequest('m', k, MAIL, [], [], 'mia.muster@bremer-solidarstrom.de', 'Mia', null, { feedback: [note] });
+  assert.equal(req.system.length, 3);
+  assert.deepEqual(req.system[1].cache_control, { type: 'ephemeral', ttl: '1h' });
+  assert.ok(req.system[2].text.includes('Zählerschrank') && !req.system[2].text.includes('Kontext') && !req.system[2].cache_control);
 });
 
 test('material cache', async () => {

@@ -53,7 +53,8 @@ bookkeeping; its `CLAUDE.md` has the account rules and booking patterns. Nothing
 
 - Bookkeeping GUI: `erpnext.py` (menu), `bank.py`, `purchase_invoice.py`, `journal.py`, `company.py`.
 - Mail quarantine for the lead import: `cron/mail_quarantine.py`, runs on the server every 2 minutes.
-- Reply drafts: `reply_corpus.py`, `reply_pseudonym.py`, `reply_knowledge.py`, `reply_draft.py`, `reply_material_upload.py`
+- Reply drafts: `reply_corpus.py`, `reply_pseudonym.py`, `reply_knowledge.py`, `reply_draft.py`, `reply_material_upload.py`,
+  `reply_feedback.py`
   and the Thunderbird add-on in `thunderbird-addon/` (German README for the team there).
 - Rules that run inside ERPNext (server and client scripts): reference copies in `server_scripts/`.
   Change the copy here, then install it in ERPNext; keep both in sync.

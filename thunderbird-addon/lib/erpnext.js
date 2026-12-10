@@ -2,6 +2,7 @@
 // files that hold the knowledge file and the reply corpus (uploaded by reply_material_upload.py).
 
 import { networkError } from './claude.js';
+import { FEEDBACK_PREFIX } from './material.js';
 
 export const FIELDS = ['name', 'sender', 'sender_full_name', 'recipients', 'subject', 'content',
   'communication_date', 'reference_doctype', 'reference_name'];
@@ -37,6 +38,23 @@ export class ErpNext {
     const r = await fetchOrExplain(url, { headers: this.headers }, TIMEOUT_MS, `bei ${path}`);
     if (!r.ok) throw new Error(`ERPNext ${r.status} bei ${path}: ${(await r.text()).slice(0, 200)}`);
     return r.json();
+  }
+
+  async post(path, body) {
+    const r = await fetchOrExplain(this.server + path, { method: 'POST', body: JSON.stringify(body),
+      headers: { ...this.headers, 'Content-Type': 'application/json' } }, TIMEOUT_MS, `bei ${path}`);
+    if (!r.ok) throw new Error(`ERPNext ${r.status} bei ${path}: ${(await r.text()).slice(0, 200)}`);
+    return r.json();
+  }
+
+  // The team's open hints on the drafts: public Notes whose title starts with the prefix.
+  async feedbackNotes() {
+    return this.getList('Note', ['name', 'title', 'content', 'creation'],
+      [['title', 'like', FEEDBACK_PREFIX + '%'], ['public', '=', 1]], { order_by: 'creation desc', limit_page_length: '100' });
+  }
+
+  async addFeedback(note) {
+    return (await this.post('/api/resource/Note', note)).data;
   }
 
   async getList(doctype, fields, filters, extra = {}) {

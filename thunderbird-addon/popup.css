@@ -1,0 +1,9 @@
+body { font-family: sans-serif; font-size: 14px; width: 30em; margin: .8em; }
+h2 { font-size: 1em; margin: 0 0 .3em; }
+section + section { margin-top: 1em; padding-top: .8em; border-top: 1px solid #bbb; }
+textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4em; resize: vertical; }
+button { margin-top: .5em; padding: .4em 1em; font: inherit; }
+small { display: block; color: #555; margin-top: .4em; }
+#status { margin-top: .6em; white-space: pre-wrap; }
+#status.error { color: #b00000; }
+a { color: inherit; }
